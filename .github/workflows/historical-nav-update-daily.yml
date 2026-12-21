@@ -415,3 +415,66 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:1.0.${{ needs.build-and-update.outputs.release_version }}
             ghcr.io/${{ github.repository }}:latest
+
+  publish-gh-pages:
+    name: Update GitHub Pages
+    needs: [build-and-update]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (needs.build-and-update.outputs.has_changes == 'true' || needs.build-and-update.outputs.is_sunday == 'true' || github.event_name == 'workflow_dispatch') }}
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: build-artifacts
+          path: artifacts
+
+      - name: Build GitHub Pages content
+        run: |
+          mkdir -p gh-pages-site
+          cp artifacts/stats.json gh-pages-site/
+          cp artifacts/dma_analysis.md gh-pages-site/
+          cp artifacts/dma_summary.json gh-pages-site/
+
+          DATA_COVERAGE_MIN=$(jq -r .data_coverage_min artifacts/stats.json)
+          DATA_COVERAGE_MAX=$(jq -r .data_coverage_max artifacts/stats.json)
+          TOTAL_SCHEMES=$(jq -r .total_schemes artifacts/stats.json)
+          TOTAL_NAV_RECORDS=$(jq -r .total_nav_records artifacts/stats.json)
+          TOTAL_SECURITIES=$(jq -r .total_securities artifacts/stats.json)
+          VERSION="v1.0.${{ needs.build-and-update.outputs.release_version }}"
+          UPDATED_AT=$(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M IST')
+
+          cat > gh-pages-site/index.md << EOF
+          # Historical Mutual Fund NAV Data
+
+          Latest daily snapshot: **${VERSION}** (Updated: ${UPDATED_AT})
+
+          ## Download
+          - [Latest GitHub Release (${VERSION})](https://github.com/${{ github.repository }}/releases/tag/${VERSION})
+          - [Stats JSON](stats.json)
+          - [DMA Summary JSON](dma_summary.json)
+          - [DMA Analysis Markdown](dma_analysis.md)
+
+          ## Data Statistics
+          - **Data coverage:** ${DATA_COVERAGE_MIN} to ${DATA_COVERAGE_MAX}
+          - **Total schemes:** ${TOTAL_SCHEMES}
+          - **Total NAV records:** ${TOTAL_NAV_RECORDS}
+          - **Total securities:** ${TOTAL_SECURITIES}
+
+          $(cat artifacts/dma_analysis.md)
+          EOF
+
+      - name: Push to gh-pages branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd gh-pages-site
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b gh-pages
+          git add .
+          git commit -m "Update GitHub Pages data and notes (${{ needs.build-and-update.outputs.release_version }})"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
+          git push --force origin gh-pages
