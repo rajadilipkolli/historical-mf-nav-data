@@ -1,1 +1,3 @@
-# Historical Mutual Fund NAV Data`n`nThis branch is automatically updated daily from main.
+# Historical Mutual Fund NAV Data
+
+This branch is automatically updated daily from main.
