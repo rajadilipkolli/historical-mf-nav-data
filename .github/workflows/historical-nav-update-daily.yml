@@ -421,8 +421,13 @@ jobs:
     needs: [build-and-update]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-    if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (needs.build-and-update.outputs.has_changes == 'true' || needs.build-and-update.outputs.is_sunday == 'true' || github.event_name == 'workflow_dispatch') }}
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (needs.build-and-update.outputs.has_changes == 'true' || needs.build-and-update.outputs.is_sunday == 'true' || github.event_name == 'workflow_dispatch') }}
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@v8
@@ -446,6 +451,8 @@ jobs:
           UPDATED_AT=$(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M IST')
 
           cat > gh-pages-site/index.md << EOF
+          ---
+          ---
           # Historical Mutual Fund NAV Data
 
           Latest daily snapshot: **${VERSION}** (Updated: ${UPDATED_AT})
@@ -465,16 +472,18 @@ jobs:
           $(cat artifacts/dma_analysis.md)
           EOF
 
-      - name: Push to gh-pages branch
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd gh-pages-site
-          git init
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b gh-pages
-          git add .
-          git commit -m "Update GitHub Pages data and notes (${{ needs.build-and-update.outputs.release_version }})"
-          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
-          git push --force origin gh-pages
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Render GitHub Pages content
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./gh-pages-site
+          destination: ./_site
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
